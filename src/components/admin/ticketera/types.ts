@@ -25,7 +25,7 @@ export type Owner = { id: string; name: string };
 export type TicketEvent = {
   id: string;
   actor_id: string;
-  kind: "creado" | "estado" | "tomado" | "fecha" | "editado" | "comentario" | "adjunto";
+  kind: "creado" | "estado" | "tomado" | "asignado" | "rechazado" | "fecha" | "editado" | "comentario" | "adjunto";
   from_status: TicketStatus | null;
   to_status: TicketStatus | null;
   body: string | null;

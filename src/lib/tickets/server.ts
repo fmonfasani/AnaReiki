@@ -34,7 +34,7 @@ export async function logEvent(
   supabase: SupabaseClient,
   ticketId: string,
   actorId: string,
-  kind: "creado" | "estado" | "tomado" | "fecha" | "editado" | "comentario" | "adjunto",
+  kind: "creado" | "estado" | "tomado" | "asignado" | "rechazado" | "fecha" | "editado" | "comentario" | "adjunto",
   extra: { from_status?: string; to_status?: string; body?: string } = {},
 ) {
   await supabase.from("ticket_events").insert({ ticket_id: ticketId, actor_id: actorId, kind, ...extra });

@@ -57,6 +57,11 @@ async function sendEmail(to: string, subject: string, html: string): Promise<Ema
   }
 }
 
+/** Envío genérico con el layout de la marca (lo usa la ticketera). */
+export async function sendLayoutEmail(to: string, subject: string, contentHtml: string): Promise<EmailResult> {
+  return sendEmail(to, subject, emailLayout(subject, contentHtml));
+}
+
 export async function sendAppointmentEmail(
   type: "confirmacion" | "cancelacion" | "reprogramacion",
   to: string,

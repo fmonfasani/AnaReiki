@@ -8,6 +8,7 @@ import {
   actionForDrop,
   canDo,
   semaforo,
+  ticketCode,
   type Semaforo as SemaforoKind,
   type TicketStatus,
 } from "@/lib/tickets/rules";
@@ -15,8 +16,9 @@ import type { Owner, Ticket } from "./types";
 import { Semaforo, StatusBadge, PriorityLabel, fmtDate } from "./ui";
 import CreateTicketModal from "./CreateTicketModal";
 import TicketDetail from "./TicketDetail";
+import MetricsPanel from "./MetricsPanel";
 
-type View = "tablero" | "filas";
+type View = "tablero" | "filas" | "metricas";
 
 export default function TicketeraClient() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -46,6 +48,10 @@ export default function TicketeraClient() {
       setOwners(json.owners ?? []);
       setMe(json.me ?? "");
       setError(null);
+      // Link de los mails: /admin/ticketera?t=<número> abre ese ticket.
+      const n = Number(new URLSearchParams(window.location.search).get("t"));
+      const linked = n ? (json.data as Ticket[]).find((t) => t.number === n) : undefined;
+      if (linked) setOpenId(linked.id);
     }
     setLoading(false);
   }, []);
@@ -59,7 +65,7 @@ export default function TicketeraClient() {
   useEffect(() => {
     const saved = localStorage.getItem("ticketera:view");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- preferencia guardada en el navegador
-    if (saved === "tablero" || saved === "filas") setView(saved);
+    if (saved === "tablero" || saved === "filas" || saved === "metricas") setView(saved);
   }, []);
   const changeView = (v: View) => {
     setView(v);
@@ -75,7 +81,7 @@ export default function TicketeraClient() {
       if (fSemaforo && semaforo(t) !== fSemaforo) return false;
       if (fAssignee === "__none" && t.assignee_id) return false;
       if (fAssignee && fAssignee !== "__none" && t.assignee_id !== fAssignee) return false;
-      if (term && !`#${t.number} ${t.title}`.toLowerCase().includes(term)) return false;
+      if (term && !`${ticketCode(t.number)} #${t.number} ${t.title}`.toLowerCase().includes(term)) return false;
       return true;
     });
   }, [tickets, q, fSemaforo, fAssignee, showClosed]);
@@ -86,11 +92,11 @@ export default function TicketeraClient() {
     return c;
   }, [tickets]);
 
-  const runAction = async (ticket: Ticket, action: string) => {
+  const runAction = async (ticket: Ticket, action: string, reason?: string) => {
     const res = await fetch(`/api/admin/tickets/${ticket.id}/actions`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, reason }),
     });
     const json = await res.json();
     if (!res.ok) {
@@ -107,7 +113,16 @@ export default function TicketeraClient() {
     const action = actionForDrop(t, to);
     if (!action) return;
     if (!canDo(action, t, me)) {
-      setError(`No podés mover el ticket #${t.number} a "${STATUS_LABELS[to]}": ${denyReason(action)}`);
+      setError(`No podés mover ${ticketCode(t.number)} a "${STATUS_LABELS[to]}": ${denyReason(action)}`);
+      return;
+    }
+    if (action === "rechazar") {
+      const reason = window.prompt(`¿Por qué rechazás la finalización de ${ticketCode(t.number)}?`);
+      if (!reason || reason.trim().length < 5) {
+        if (reason !== null) setError("El motivo del rechazo tiene que tener al menos 5 caracteres.");
+        return;
+      }
+      runAction(t, action, reason.trim());
       return;
     }
     runAction(t, action);
@@ -149,6 +164,7 @@ export default function TicketeraClient() {
             [
               ["tablero", "view_kanban", "Tablero"],
               ["filas", "table_rows", "Filas"],
+              ["metricas", "monitoring", "Métricas"],
             ] as const
           ).map(([v, icon, label]) => (
             <button
@@ -164,7 +180,7 @@ export default function TicketeraClient() {
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar por título o #número"
+          placeholder="Buscar por título o TK-0001"
           className="w-56 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-100"
         />
         <select value={fSemaforo} onChange={(e) => setFSemaforo(e.target.value as SemaforoKind | "")} className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm">
@@ -199,6 +215,8 @@ export default function TicketeraClient() {
 
       {loading ? (
         <p className="py-12 text-center text-gray-400">Cargando tickets…</p>
+      ) : view === "metricas" ? (
+        <MetricsPanel tickets={tickets} owners={owners} />
       ) : view === "tablero" ? (
         <div className="flex gap-4 overflow-x-auto pb-4">
           {columns.map((status) => {
@@ -230,7 +248,7 @@ export default function TicketeraClient() {
                       </div>
                       <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
                         <span>
-                          #{t.number} · <PriorityLabel priority={t.priority} />
+                          <span className="font-mono">{ticketCode(t.number)}</span> · <PriorityLabel priority={t.priority} />
                         </span>
                         <span title={t.due_changed ? `Fecha original: ${fmtDate(t.original_due_at)}` : undefined}>
                           {fmtDate(t.due_at)}
@@ -251,7 +269,7 @@ export default function TicketeraClient() {
             <thead className="border-b border-gray-100 text-left text-xs uppercase tracking-wide text-gray-400">
               <tr>
                 <th className="px-4 py-3">Semáforo</th>
-                <th className="px-4 py-3">#</th>
+                <th className="px-4 py-3">N.º</th>
                 <th className="px-4 py-3">Título</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3">Prioridad</th>
@@ -273,7 +291,7 @@ export default function TicketeraClient() {
                   <td className="px-4 py-3">
                     <Semaforo ticket={t} withLabel />
                   </td>
-                  <td className="px-4 py-3 text-gray-400">{t.number}</td>
+                  <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-gray-500">{ticketCode(t.number)}</td>
                   <td className="max-w-xs truncate px-4 py-3 font-medium text-gray-900">{t.title}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={t.status} />
@@ -296,6 +314,8 @@ export default function TicketeraClient() {
 
       {creating && (
         <CreateTicketModal
+          owners={owners}
+          me={me}
           onClose={() => setCreating(false)}
           onCreated={(t) => {
             setCreating(false);
@@ -336,6 +356,7 @@ function denyReason(action: string) {
       return "solo lo puede hacer quien tomó el ticket.";
     case "cerrar":
     case "reabrir":
+    case "rechazar":
       return "solo lo puede hacer quien creó el ticket.";
     case "tomar":
       return "ya tiene responsable.";
