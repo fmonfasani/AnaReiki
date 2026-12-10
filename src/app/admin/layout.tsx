@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import AdminLayoutUI from "@/components/AdminLayoutUI";
-import { isAdmin } from "@/lib/auth/roles";
+import { isAdmin, isOwner } from "@/lib/auth/roles";
 
 export default async function AdminLayout({
   children,
@@ -22,5 +22,11 @@ export default async function AdminLayout({
     redirect("/consultantes");
   }
 
-  return <AdminLayoutUI user={user}>{children}</AdminLayoutUI>;
+  const owner = await isOwner(user, supabase);
+
+  return (
+    <AdminLayoutUI user={user} isOwner={owner}>
+      {children}
+    </AdminLayoutUI>
+  );
 }

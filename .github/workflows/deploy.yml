@@ -1,20 +1,113 @@
-name: Deploy to VPS
+name: CI / Deploy to Hetzner
+
+# Igual que OtraRondaMas:
+#   - En cada PR a main corren los chequeos.
+#   - Cada PR mergeado (push a main) vuelve a pasar los chequeos y se deploya solo
+#     al VPS con scripts/deploy-docker.sh (build → prueba aislada → swap con rollback).
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # Un deploy a la vez y nunca cancelar uno en curso; los PR sí se cancelan entre sí.
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'deployment' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
-  deploy:
+  checks:
+    name: Typecheck + Build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Solo para que el build compile en CI; los valores reales están en el VPS.
+      NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_SERVICE_ROLE_KEY: placeholder
+      RESEND_API_KEY: re_placeholder
+      MERCADO_PAGO_ACCESS_TOKEN: placeholder
+      OPENAI_API_KEY: sk-placeholder
+      NEXT_PUBLIC_SITE_URL: https://anamurat.online
     steps:
-      - uses: actions/checkout@v4
-      - name: Deploy to VPS
-        uses: appleboy/ssh-action@v1.0.3
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: |
-            cd /infra/projects/0008-anareiki
-            git pull
-            docker compose build web
-            docker compose up -d --no-deps web
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Typecheck (código de la app)
+        run: npx tsc --noEmit -p tsconfig.ci.json
+      - name: Tests de la ticketera
+        run: npx vitest run src/lib/tickets
+      - name: Build
+        run: npm run build
+
+  # Lint y la suite completa todavía tienen fallas previas en main (81 errores de lint,
+  # 16 tests). Se reportan pero no bloquean el deploy hasta que se arreglen;
+  # cuando estén en verde, sacar continue-on-error.
+  report:
+    name: Lint + tests completos (informativo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx eslint .
+        continue-on-error: true
+      - run: npx vitest run
+        continue-on-error: true
+
+  deploy:
+    name: Deploy a Hetzner
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://anamurat.online
+    steps:
+      - uses: actions/checkout@v5
+
+      # Los secrets llegan por env, nunca expandidos dentro del script.
+      - name: Setup SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          fi
+
+      - name: Deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "$SSH_USER@$SSH_HOST" "bash -s -- $DEPLOY_SHA" < scripts/deploy-docker.sh
+
+      - name: Verificar sitio
+        run: |
+          for i in $(seq 1 10); do
+            curl -fsS https://anamurat.online/api/health && exit 0
+            sleep 6
+          done
+          echo "https://anamurat.online/api/health no responde" >&2
+          exit 1
