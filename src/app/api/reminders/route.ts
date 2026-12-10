@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { NextResponse } from "next/server";
 import { sendAppointmentEmail } from "@/lib/email";
+import { runTicketDigest } from "@/lib/tickets/notify";
 
 export async function POST(request: Request) {
   try {
@@ -14,6 +15,14 @@ export async function POST(request: Request) {
     const supabase = await createClient();
 
     const now = new Date().toISOString();
+
+    // Ticketera: avisos de semáforo y resumen diario a los owners. Independiente de los recordatorios.
+    try {
+      const digest = await runTicketDigest();
+      console.log("[reminders] ticketera:", JSON.stringify(digest));
+    } catch (err) {
+      console.error("[reminders] ticketera falló:", err);
+    }
 
     await svc.rpc("expire_old_approvals").maybeSingle();
 

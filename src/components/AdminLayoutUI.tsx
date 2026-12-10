@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -21,6 +21,20 @@ export default function AdminLayoutUI({
 }) {
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [ticketBadge, setTicketBadge] = useState<{ count: number; rojo: number } | null>(null);
+
+  // Contador de tickets que esperan una acción del owner (se refresca al navegar).
+  useEffect(() => {
+    if (!isOwner) return;
+    let alive = true;
+    fetch("/api/admin/tickets/pending")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => alive && j && setTicketBadge({ count: j.count, rojo: j.rojo }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isOwner, pathname]);
 
   const menuItems = [
     { name: "Dashboard", href: "/admin", icon: "dashboard" },
@@ -102,6 +116,15 @@ export default function AdminLayoutUI({
                     </motion.span>
                   )}
                 </AnimatePresence>
+
+                {item.href === "/admin/ticketera" && ticketBadge && ticketBadge.count > 0 && (
+                  <span
+                    title={`${ticketBadge.count} ticket(s) esperan tu acción${ticketBadge.rojo ? `, ${ticketBadge.rojo} atrasado(s)` : ""}`}
+                    className={`${isSidebarOpen ? "ml-auto" : "absolute right-1 top-1"} min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 text-white ${ticketBadge.rojo ? "bg-red-500" : "bg-pink-500"}`}
+                  >
+                    {ticketBadge.count}
+                  </span>
+                )}
 
                 {/* Tooltip for collapsed state */}
                 {!isSidebarOpen && (

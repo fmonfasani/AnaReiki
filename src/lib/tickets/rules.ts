@@ -38,6 +38,7 @@ export type TicketAction =
   | "bloquear"
   | "desbloquear"
   | "finalizar"
+  | "rechazar"
   | "cerrar"
   | "reabrir"
   | "cambiar_fecha"
@@ -59,11 +60,14 @@ export function canDo(action: TicketAction, t: TicketLike, userId: string): bool
     case "finalizar":
       // Solo quien lo tomó marca que está terminado.
       return isAssignee(t, userId) && (t.status === "en_curso" || t.status === "bloqueado");
+    case "rechazar":
+      // Quien lo creó puede devolver un ticket finalizado (con motivo) en vez de cerrarlo.
+      return isCreator(t, userId) && t.status === "finalizado" && t.assignee_id !== null;
     case "cerrar":
       // Solo quien lo creó lo cierra.
       return isCreator(t, userId) && t.status !== "cerrado";
     case "reabrir":
-      return isCreator(t, userId) && (t.status === "finalizado" || t.status === "cerrado");
+      return isCreator(t, userId) && t.status === "cerrado";
     case "cambiar_fecha":
       // Quien lo tomó puede mover la fecha de alcance UNA sola vez.
       return (
@@ -83,6 +87,7 @@ export function nextStatus(action: TicketAction, t: TicketLike): TicketStatus | 
   switch (action) {
     case "tomar":
     case "desbloquear":
+    case "rechazar":
       return "en_curso";
     case "bloquear":
       return "bloqueado";
@@ -103,6 +108,7 @@ export function actionForDrop(t: TicketLike, to: TicketStatus): TicketAction | n
   if (to === "en_curso") {
     if (t.status === "abierto") return "tomar";
     if (t.status === "bloqueado") return "desbloquear";
+    if (t.status === "finalizado") return "rechazar";
     return "reabrir";
   }
   if (to === "bloqueado") return "bloquear";
@@ -151,4 +157,20 @@ export function dueDateToTimestamp(date: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const ts = new Date(`${date}T23:59:59-03:00`);
   return Number.isNaN(ts.getTime()) ? null : ts.toISOString();
+}
+
+// ---------------------------------------------------------------------------
+// Numeración y pendientes
+// ---------------------------------------------------------------------------
+
+/** Número visible del ticket: 1 → "TK-0001". */
+export function ticketCode(n: number): string {
+  return `TK-${String(n).padStart(4, "0")}`;
+}
+
+/** ¿El ticket espera una acción de este owner? (para el contador del sidebar y el resumen diario) */
+export function awaitingMe(t: TicketLike, userId: string): "trabajar" | "cerrar" | null {
+  if (t.assignee_id === userId && (t.status === "en_curso" || t.status === "bloqueado")) return "trabajar";
+  if (t.created_by === userId && t.status === "finalizado") return "cerrar";
+  return null;
 }

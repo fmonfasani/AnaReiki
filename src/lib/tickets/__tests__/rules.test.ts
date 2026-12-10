@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { canDo, nextStatus, actionForDrop, semaforo, dueDateToTimestamp, type TicketLike } from "../rules";
+import { canDo, nextStatus, actionForDrop, semaforo, dueDateToTimestamp, ticketCode, awaitingMe, type TicketLike } from "../rules";
 
 const CREATOR = "u-creator";
 const TAKER = "u-taker";
@@ -57,6 +57,16 @@ describe("permisos", () => {
     expect(nextStatus("reabrir", base())).toBe("abierto");
   });
 
+  it("el creador rechaza una finalización (vuelve a en curso); reabrir es solo para cerrados", () => {
+    const t = base({ status: "finalizado", assignee_id: TAKER });
+    expect(canDo("rechazar", t, CREATOR)).toBe(true);
+    expect(canDo("rechazar", t, TAKER)).toBe(false);
+    expect(nextStatus("rechazar", t)).toBe("en_curso");
+    expect(canDo("reabrir", t, CREATOR)).toBe(false);
+    expect(canDo("reabrir", { ...t, status: "cerrado" }, CREATOR)).toBe(true);
+    expect(actionForDrop(t, "en_curso")).toBe("rechazar");
+  });
+
   it("soltar en columnas traduce a la acción correcta", () => {
     expect(actionForDrop(base(), "en_curso")).toBe("tomar");
     expect(actionForDrop(base({ status: "bloqueado" }), "en_curso")).toBe("desbloquear");
@@ -92,5 +102,17 @@ describe("dueDateToTimestamp", () => {
   it("convierte al fin del día en Argentina", () => {
     expect(dueDateToTimestamp("2026-12-10")).toBe("2026-12-11T02:59:59.000Z");
     expect(dueDateToTimestamp("10/12/2026")).toBeNull();
+  });
+});
+
+describe("numeración y pendientes", () => {
+  it("formatea el número", () => {
+    expect(ticketCode(7)).toBe("TK-0007");
+    expect(ticketCode(12345)).toBe("TK-12345");
+  });
+  it("detecta qué espera a cada owner", () => {
+    expect(awaitingMe(base({ status: "en_curso", assignee_id: TAKER }), TAKER)).toBe("trabajar");
+    expect(awaitingMe(base({ status: "finalizado", assignee_id: TAKER }), CREATOR)).toBe("cerrar");
+    expect(awaitingMe(base({ status: "finalizado", assignee_id: TAKER }), TAKER)).toBeNull();
   });
 });

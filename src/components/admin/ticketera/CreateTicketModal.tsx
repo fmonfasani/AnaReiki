@@ -2,14 +2,17 @@
 
 import { useState } from "react";
 import { TICKET_PRIORITIES, PRIORITY_LABELS, type TicketPriority } from "@/lib/tickets/rules";
-import type { Ticket } from "./types";
+import type { Owner, Ticket } from "./types";
 import { todayInput } from "./ui";
 
-export default function CreateTicketModal({ onClose, onCreated }: { onClose: () => void; onCreated: (t: Ticket) => void }) {
+type Props = { owners: Owner[]; me: string; onClose: () => void; onCreated: (t: Ticket) => void };
+
+export default function CreateTicketModal({ owners, me, onClose, onCreated }: Props) {
   const [title, setTitle] = useState("");
   const [spec, setSpec] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("media");
   const [dueDate, setDueDate] = useState("");
+  const [assignee, setAssignee] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,7 +23,7 @@ export default function CreateTicketModal({ onClose, onCreated }: { onClose: () 
     const res = await fetch("/api/admin/tickets", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, spec, priority, due_date: dueDate }),
+      body: JSON.stringify({ title, spec, priority, due_date: dueDate, assignee_id: assignee || null }),
     });
     const json = await res.json();
     setSaving(false);
@@ -71,6 +74,20 @@ export default function CreateTicketModal({ onClose, onCreated }: { onClose: () 
             <input required type="date" min={todayInput()} value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm" />
           </label>
         </div>
+
+        <label className="block space-y-1">
+          <span className="text-sm font-medium text-gray-700">Responsable</span>
+          <select value={assignee} onChange={(e) => setAssignee(e.target.value)} className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm">
+            <option value="">Sin asignar (lo toma quien pueda)</option>
+            {owners.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+                {o.id === me ? " (yo)" : ""}
+              </option>
+            ))}
+          </select>
+          {assignee && <span className="text-xs text-gray-400">Arranca en curso y le llega un aviso por mail.</span>}
+        </label>
 
         {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
