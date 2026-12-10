@@ -9,8 +9,10 @@ import { LogoutButton } from "@/components/LogoutButton";
 export default function AdminLayoutUI({
   children,
   user,
+  isOwner = false,
 }: {
   children: React.ReactNode;
+  isOwner?: boolean;
   user: {
     user_metadata?: {
       full_name?: string;
@@ -34,6 +36,7 @@ export default function AdminLayoutUI({
     { name: "Email Marketing", href: "/admin/email-marketing", icon: "mail" },
     { name: "Promos", href: "/admin/promos", icon: "local_offer" },
     { name: "Frases", href: "/admin/frases", icon: "format_quote" },
+    ...(isOwner ? [{ name: "Ticketera", href: "/admin/ticketera", icon: "confirmation_number" }] : []),
   ];
 
   return (
